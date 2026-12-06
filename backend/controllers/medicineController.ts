@@ -1,5 +1,6 @@
 
-import Medicine from "../models/Medicine.js";
+import { Request, Response } from "express";
+import Medicine from "../models/Medicine";
 
 // Allowed medicine fields
 const allowedFields = [
@@ -27,11 +28,13 @@ const allowedFields = [
   "generic",
   "pack",
   "image"
-];
+] as const;
 
 // Prepare medicine data
-const prepareMedicineData = (body) => {
-  const data = {};
+const prepareMedicineData = (
+  body: Record<string, unknown>
+): Record<string, unknown> => {
+  const data: Record<string, unknown> = {};
 
   allowedFields.forEach((field) => {
     if (body[field] !== undefined) {
@@ -40,11 +43,17 @@ const prepareMedicineData = (body) => {
   });
 
   // Old field compatibility
-  if (data.genericName === undefined && body.generic !== undefined) {
+  if (
+    data.genericName === undefined &&
+    body.generic !== undefined
+  ) {
     data.genericName = body.generic;
   }
 
-  if (data.packSize === undefined && body.pack !== undefined) {
+  if (
+    data.packSize === undefined &&
+    body.pack !== undefined
+  ) {
     data.packSize = body.pack;
   }
 
@@ -57,7 +66,10 @@ const prepareMedicineData = (body) => {
 };
 
 // Get all medicines
-export const getMedicines = async (req, res) => {
+export const getMedicines = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
   try {
     const medicines = await Medicine.find().sort({
       createdAt: -1
@@ -69,24 +81,31 @@ export const getMedicines = async (req, res) => {
       medicines
     });
 
-  } catch (error) {
+  } catch (error: unknown) {
     res.status(500).json({
       success: false,
-      message: error.message
+      message:
+        error instanceof Error
+          ? error.message
+          : "Internal server error"
     });
   }
 };
 
 // Get single medicine
-export const getMedicineById = async (req, res) => {
+export const getMedicineById = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
   try {
     const medicine = await Medicine.findById(req.params.id);
 
     if (!medicine) {
-      return res.status(404).json({
+      res.status(404).json({
         success: false,
         message: "Medicine not found"
       });
+      return;
     }
 
     res.json({
@@ -94,16 +113,22 @@ export const getMedicineById = async (req, res) => {
       medicine
     });
 
-  } catch (error) {
+  } catch (error: unknown) {
     res.status(500).json({
       success: false,
-      message: error.message
+      message:
+        error instanceof Error
+          ? error.message
+          : "Internal server error"
     });
   }
 };
 
 // Add medicine
-export const addMedicine = async (req, res) => {
+export const addMedicine = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
   try {
     const medicineData = prepareMedicineData(req.body);
 
@@ -115,16 +140,22 @@ export const addMedicine = async (req, res) => {
       medicine
     });
 
-  } catch (error) {
+  } catch (error: unknown) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to add medicine"
     });
   }
 };
 
 // Update medicine
-export const updateMedicine = async (req, res) => {
+export const updateMedicine = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
   try {
     const medicineData = prepareMedicineData(req.body);
 
@@ -140,10 +171,11 @@ export const updateMedicine = async (req, res) => {
     );
 
     if (!medicine) {
-      return res.status(404).json({
+      res.status(404).json({
         success: false,
         message: "Medicine not found"
       });
+      return;
     }
 
     res.json({
@@ -152,26 +184,33 @@ export const updateMedicine = async (req, res) => {
       medicine
     });
 
-  } catch (error) {
+  } catch (error: unknown) {
     res.status(400).json({
       success: false,
-      message: error.message
+      message:
+        error instanceof Error
+          ? error.message
+          : "Failed to update medicine"
     });
   }
 };
 
 // Delete medicine
-export const deleteMedicine = async (req, res) => {
+export const deleteMedicine = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
   try {
     const medicine = await Medicine.findByIdAndDelete(
       req.params.id
     );
 
     if (!medicine) {
-      return res.status(404).json({
+      res.status(404).json({
         success: false,
         message: "Medicine not found"
       });
+      return;
     }
 
     res.json({
@@ -179,11 +218,13 @@ export const deleteMedicine = async (req, res) => {
       message: "Medicine deleted successfully"
     });
 
-  } catch (error) {
+  } catch (error: unknown) {
     res.status(500).json({
       success: false,
-      message: error.message
+      message:
+        error instanceof Error
+          ? error.message
+          : "Internal server error"
     });
   }
 };
-
