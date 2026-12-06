@@ -1,5 +1,5 @@
 
-import express from "express";
+import express, { Router } from "express";
 
 import {
   getMedicines,
@@ -7,9 +7,9 @@ import {
   addMedicine,
   updateMedicine,
   deleteMedicine
-} from "../controllers/medicineController.js";
+} from "../controllers/medicineController";
 
-const router = express.Router();
+const router: Router = express.Router();
 
 // Get all medicines
 router.get("/", getMedicines);
@@ -27,4 +27,3 @@ router.put("/:id", updateMedicine);
 router.delete("/:id", deleteMedicine);
 
 export default router;
-
