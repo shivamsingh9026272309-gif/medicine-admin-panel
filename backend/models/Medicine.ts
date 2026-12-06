@@ -1,7 +1,43 @@
 
-import mongoose from "mongoose";
+import mongoose, { Schema, Document, Model } from "mongoose";
 
-const medicineSchema = new mongoose.Schema(
+// Medicine TypeScript Interface
+export interface IMedicine extends Document {
+  name: string;
+  genericName: string;
+  brand: string;
+  company: string;
+  category: string;
+  subcategory: string;
+  price: number;
+  mrp: number;
+  images: string[];
+  composition: string;
+  packSize: string;
+  stock: number;
+  batchNumber: string;
+  expiryDate: Date | null;
+  dosage: string;
+  precautions: string;
+
+  // Old fields - backward compatibility
+  generic: string;
+  pack: string;
+  image: string;
+
+  description: string;
+  uses: string;
+  routine: string;
+
+  status: "Active" | "Inactive";
+  isActive: boolean;
+
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Medicine Schema
+const medicineSchema = new Schema<IMedicine>(
   {
     // Medicine Name
     name: {
@@ -151,10 +187,9 @@ const medicineSchema = new mongoose.Schema(
   }
 );
 
-const Medicine = mongoose.model(
-  "Medicine",
-  medicineSchema
-);
+// Medicine Model
+const Medicine: Model<IMedicine> =
+  mongoose.models.Medicine ||
+  mongoose.model<IMedicine>("Medicine", medicineSchema);
 
 export default Medicine;
-
