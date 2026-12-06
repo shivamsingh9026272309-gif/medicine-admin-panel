@@ -1,5 +1,5 @@
 
-import express from "express";
+import express, { Request, Response } from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 
@@ -10,32 +10,46 @@ dotenv.config();
 
 const app = express();
 
-app.use(cors({
-  origin: process.env.CLIENT_URL || "http://localhost:5173"
-}));
+// CORS Configuration
+app.use(
+  cors({
+    origin:
+      process.env.CLIENT_URL || "http://localhost:5173"
+  })
+);
 
+// JSON Middleware
 app.use(express.json());
 
-app.get("/", (req, res) => {
+// Home Route
+app.get("/", (req: Request, res: Response) => {
   res.json({
     success: true,
     message: "Pharamgo API is running"
   });
 });
 
+// Medicine Routes
 app.use("/api/medicines", medicineRoutes);
 
-const PORT = process.env.PORT || 5000;
+// Server Port
+const PORT = Number(process.env.PORT) || 5000;
 
-async function startServer() {
+// Start Server
+async function startServer(): Promise<void> {
   try {
     await connectDB();
 
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
-  } catch (error) {
-    console.error("Server startup failed:", error.message);
+
+  } catch (error: unknown) {
+    console.error(
+      "Server startup failed:",
+      error instanceof Error ? error.message : error
+    );
+
     process.exit(1);
   }
 }
