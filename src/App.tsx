@@ -5,7 +5,6 @@ import {
   Bell,
   Box,
   ChartNoAxesCombined,
-  ChevronRight,
   ClipboardList,
   CircleHelp,
   Gift,
