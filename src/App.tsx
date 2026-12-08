@@ -1,39 +1,63 @@
 
-import React, { useEffect, useMemo, useState, type FormEvent } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
-  Activity, Bell, Box, ChartNoAxesCombined, ChevronRight,
-  ClipboardList, LayoutDashboard, Menu, Package, Pencil, Pill,
-  Plus, Search, Settings, Trash2, Users, X, RefreshCw,
-  Image as ImageIcon, AlertCircle, CheckCircle2, TrendingUp,
+  Activity,
+  Bell,
+  Box,
+  ChartNoAxesCombined,
+  ChevronRight,
+  ClipboardList,
+  CircleHelp,
+  Gift,
+  LayoutDashboard,
+  Menu,
+  Package,
+  Pencil,
+  Pill,
+  Plus,
+  Search,
+  Settings,
+  Trash2,
+  Users,
+  X,
+  RefreshCw,
+  Image as ImageIcon,
+  Save,
+  LogOut,
+  KeyRound,
 } from "lucide-react";
-import "./App.css";
 
-// ========================================
+// ==========================================
 // API CONFIGURATION
-// ========================================
+// ==========================================
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
 ).replace(/\/$/, "");
 
+// Public API: GET medicines
 const API_URL = `${API_BASE_URL}/api/medicines`;
 
-// ========================================
+// Protected Admin API: POST, PUT, DELETE
+const ADMIN_API_URL = `${API_BASE_URL}/api/admin/medicines`;
+
+const TOKEN_KEY = "pharmago_admin_token";
+
+// ==========================================
 // TYPES
-// ========================================
+// ==========================================
 
 interface Medicine {
-  _id?: string;
-  id?: string;
+  _id: string;
   name: string;
   genericName?: string;
+  brand?: string;
   company?: string;
-  category?: string;
+  category: string;
   subcategory?: string;
-  price?: number;
-  mrp?: number;
+  price: number;
+  mrp: number;
   images?: string[];
-  image?: string;
   composition?: string;
   packSize?: string;
   stock?: number;
@@ -42,20 +66,21 @@ interface Medicine {
   dosage?: string;
   precautions?: string;
   description?: string;
-  status?: string;
   isActive?: boolean;
-  createdAt?: string;
 }
 
 interface MedicineForm {
   name: string;
   genericName: string;
+  brand: string;
   company: string;
   category: string;
   subcategory: string;
   price: string;
   mrp: string;
-  images: string[];
+  image1: string;
+  image2: string;
+  image3: string;
   composition: string;
   packSize: string;
   stock: string;
@@ -70,37 +95,22 @@ interface ApiResponse {
   success?: boolean;
   message?: string;
   medicines?: Medicine[];
-  medicine?: Medicine;
-  data?: Medicine[] | { medicines?: Medicine[] };
+  total?: number;
+  count?: number;
 }
 
-type PageName = "Dashboard" | "Medicines" | "Inventory" | "Orders" | "Customers" | "Reports" | "Settings";
-
-const CATEGORY_DATA: Record<string, string[]> = {
-  "Personal Care": [
-    "Baby & Mom Care", "Bone & Joint", "Hair Care",
-    "Skin Care", "Body Care", "Sexual Wellness",
-  ],
-  "Health Conditions": [
-    "Digestive Care", "Pain Relief", "Respiratory Care", "Stomach Care",
-  ],
-  "Healthcare Devices": [
-    "BP Monitor", "Nebulizer", "Thermometer", "Supports",
-  ],
-  "Vitamins & Supplements": [
-    "Baby Care", "Calcium", "Supplement Powder", "Vitamin A To Z",
-  ],
-};
-
-const EMPTY_FORM: MedicineForm = {
+const emptyMedicine: MedicineForm = {
   name: "",
   genericName: "",
+  brand: "",
   company: "",
   category: "",
   subcategory: "",
   price: "",
   mrp: "",
-  images: ["", "", ""],
+  image1: "",
+  image2: "",
+  image3: "",
   composition: "",
   packSize: "",
   stock: "",
@@ -111,91 +121,102 @@ const EMPTY_FORM: MedicineForm = {
   description: "",
 };
 
-const NAV_ITEMS: { name: PageName; icon: React.ElementType }[] = [
-  { name: "Dashboard", icon: LayoutDashboard },
-  { name: "Medicines", icon: Pill },
-  { name: "Inventory", icon: Box },
-  { name: "Orders", icon: ClipboardList },
-  { name: "Customers", icon: Users },
-  { name: "Reports", icon: ChartNoAxesCombined },
-  { name: "Settings", icon: Settings },
+const categories = [
+  "Personal Care",
+  "Health Conditions",
+  "Healthcare Devices",
+  "Vitamins & Supplements",
+  "Baby & Mom Care",
+  "Medicines",
+  "Other",
 ];
 
-function getId(item: Medicine): string {
-  return String(item._id || item.id || "");
-}
-
-function getImages(item: Medicine): string[] {
-  if (Array.isArray(item.images) && item.images.length) return item.images;
-  return item.image ? [item.image] : [];
-}
-
-async function parseResponse(response: Response): Promise<ApiResponse> {
-  const text = await response.text();
-  if (!text) return {};
-  try {
-    return JSON.parse(text) as ApiResponse;
-  } catch {
-    throw new Error("Server returned an invalid response.");
-  }
-}
-
-function getList(data: ApiResponse): Medicine[] {
-  if (Array.isArray(data.medicines)) return data.medicines;
-  if (Array.isArray(data.data)) return data.data;
-  if (data.data && !Array.isArray(data.data) && Array.isArray(data.data.medicines)) {
-    return data.data.medicines;
-  }
-  return [];
-}
-
-function formatDate(date?: string | null): string {
-  if (!date) return "—";
-  const parsed = new Date(date);
-  return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleDateString("en-IN");
-}
-
-// ========================================
-// APP
-// ========================================
+// ==========================================
+// MAIN COMPONENT
+// ==========================================
 
 export default function App() {
-  const [page, setPage] = useState<PageName>("Dashboard");
   const [medicines, setMedicines] = useState<Medicine[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [form, setForm] = useState<MedicineForm>(emptyMedicine);
+
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<MedicineForm>(EMPTY_FORM);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const showNotice = (type: "success" | "error", text: string) => {
-    setNotice({ type, text });
-    window.setTimeout(() => setNotice(null), 4000);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const [token, setToken] = useState(
+    () => localStorage.getItem(TOKEN_KEY) || ""
+  );
+
+  // ========================================
+  // SAVE ADMIN TOKEN
+  // ========================================
+
+  const saveToken = () => {
+    const cleanToken = token.trim();
+
+    if (!cleanToken) {
+      setError("Please enter your admin JWT token.");
+      return;
+    }
+
+    localStorage.setItem(TOKEN_KEY, cleanToken);
+    setToken(cleanToken);
+    setError("");
+    setSuccess("Admin token saved.");
   };
 
-  // ----------------------------------------
+  const removeToken = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    setToken("");
+    setSuccess("Admin token removed.");
+  };
+
+  // ========================================
+  // API RESPONSE HANDLER
+  // ========================================
+
+  const readResponse = async (response: Response) => {
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(
+        data.message ||
+        data.error ||
+        `Request failed (${response.status})`
+      );
+    }
+
+    return data;
+  };
+
+  // ========================================
   // FETCH MEDICINES
-  // ----------------------------------------
+  // ========================================
 
   const fetchMedicines = async () => {
-    setLoading(true);
     try {
+      setLoading(true);
+      setError("");
+
       const response = await fetch(API_URL);
-      const result = await parseResponse(response);
+      const data: ApiResponse = await readResponse(response);
 
-      if (!response.ok) {
-        throw new Error(result.message || `Server error: ${response.status}`);
-      }
-
-      setMedicines(getList(result));
-    } catch (error) {
-      showNotice(
-        "error",
-        error instanceof Error ? error.message : "Could not load medicines."
+      setMedicines(
+        Array.isArray(data.medicines) ? data.medicines : []
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load medicines."
       );
     } finally {
       setLoading(false);
@@ -203,98 +224,113 @@ export default function App() {
   };
 
   useEffect(() => {
-    void fetchMedicines();
+    fetchMedicines();
   }, []);
 
-  // ----------------------------------------
-  // STATS
-  // ----------------------------------------
+  // ========================================
+  // FORM INPUT HANDLER
+  // ========================================
 
-  const totalStock = medicines.reduce(
-    (total, item) => total + Number(item.stock || 0), 0
-  );
+  const handleChange = (
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >
+  ) => {
+    const { name, value } = e.target;
 
-  const lowStock = medicines.filter(
-    (item) => Number(item.stock || 0) <= 10
-  ).length;
-
-  const totalValue = medicines.reduce(
-    (total, item) => total + Number(item.price || 0) * Number(item.stock || 0), 0
-  );
-
-  const filteredMedicines = useMemo(() => {
-    const term = search.trim().toLowerCase();
-
-    return medicines.filter((item) => {
-      const matchesSearch =
-        !term ||
-        item.name.toLowerCase().includes(term) ||
-        (item.genericName || "").toLowerCase().includes(term) ||
-        (item.company || "").toLowerCase().includes(term);
-
-      const matchesCategory =
-        categoryFilter === "All" || item.category === categoryFilter;
-
-      const matchesInventory =
-        page !== "Inventory" || Number(item.stock || 0) <= 10;
-
-      return matchesSearch && matchesCategory && matchesInventory;
-    });
-  }, [medicines, search, categoryFilter, page]);
-
-  // ----------------------------------------
-  // FORM HELPERS
-  // ----------------------------------------
-
-  const updateField = (field: keyof MedicineForm, value: string) => {
-    setForm((previous) => ({ ...previous, [field]: value }));
-  };
-
-  const updateImage = (index: number, value: string) => {
     setForm((previous) => ({
       ...previous,
-      images: previous.images.map((image, i) => i === index ? value : image),
+      [name]: value,
     }));
   };
 
-  const openAddModal = () => {
+  // ========================================
+  // RESET FORM
+  // ========================================
+
+  const resetForm = () => {
+    setForm(emptyMedicine);
     setEditingId(null);
-    setForm(EMPTY_FORM);
-    setModalOpen(true);
+    setShowForm(false);
+    setError("");
   };
 
-  const openEditModal = (item: Medicine) => {
-    setEditingId(getId(item));
+  // ========================================
+  // OPEN ADD MEDICINE FORM
+  // ========================================
+
+  const openAddForm = () => {
+    setForm(emptyMedicine);
+    setEditingId(null);
+    setError("");
+    setSuccess("");
+    setShowForm(true);
+  };
+
+  // ========================================
+  // EDIT MEDICINE
+  // ========================================
+
+  const handleEdit = (medicine: Medicine) => {
+    const images = medicine.images || [];
+
     setForm({
-      name: item.name || "",
-      genericName: item.genericName || "",
-      company: item.company || "",
-      category: item.category || "",
-      subcategory: item.subcategory || "",
-      price: String(item.price ?? ""),
-      mrp: String(item.mrp ?? ""),
-      images: [...getImages(item), "", "", ""].slice(0, 3),
-      composition: item.composition || "",
-      packSize: item.packSize || "",
-      stock: String(item.stock ?? ""),
-      batchNumber: item.batchNumber || "",
-      expiryDate: item.expiryDate ? item.expiryDate.slice(0, 10) : "",
-      dosage: item.dosage || "",
-      precautions: item.precautions || "",
-      description: item.description || "",
+      name: medicine.name || "",
+      genericName: medicine.genericName || "",
+      brand: medicine.brand || "",
+      company: medicine.company || "",
+      category: medicine.category || "",
+      subcategory: medicine.subcategory || "",
+      price: String(medicine.price ?? ""),
+      mrp: String(medicine.mrp ?? ""),
+      image1: images[0] || "",
+      image2: images[1] || "",
+      image3: images[2] || "",
+      composition: medicine.composition || "",
+      packSize: medicine.packSize || "",
+      stock: String(medicine.stock ?? ""),
+      batchNumber: medicine.batchNumber || "",
+      expiryDate: medicine.expiryDate
+        ? medicine.expiryDate.substring(0, 10)
+        : "",
+      dosage: medicine.dosage || "",
+      precautions: medicine.precautions || "",
+      description: medicine.description || "",
     });
-    setModalOpen(true);
+
+    setEditingId(medicine._id);
+    setShowForm(true);
+    setError("");
+    setSuccess("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // ----------------------------------------
+  // ========================================
   // ADD / UPDATE MEDICINE
-  // ----------------------------------------
+  // ========================================
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleSubmit = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault();
 
-    if (!form.name.trim() || !form.category || !form.price || !form.mrp) {
-      showNotice("error", "Please fill all required fields.");
+    setError("");
+    setSuccess("");
+
+    if (!token.trim()) {
+      setError(
+        "Admin JWT token required. Enter your token before saving."
+      );
+      return;
+    }
+
+    if (
+      !form.name.trim() ||
+      !form.category.trim() ||
+      form.price === "" ||
+      form.mrp === ""
+    ) {
+      setError("Name, category, price and MRP are required.");
       return;
     }
 
@@ -302,25 +338,34 @@ export default function App() {
     const mrp = Number(form.mrp);
     const stock = Number(form.stock || 0);
 
-    if (!Number.isFinite(price) || !Number.isFinite(mrp) || price < 0 || mrp < 0) {
-      showNotice("error", "Enter valid medicine prices.");
+    if (
+      !Number.isFinite(price) ||
+      !Number.isFinite(mrp) ||
+      !Number.isFinite(stock) ||
+      price < 0 ||
+      mrp < 0 ||
+      stock < 0
+    ) {
+      setError("Please enter valid price, MRP and stock values.");
       return;
     }
 
-    if (!Number.isFinite(stock) || stock < 0) {
-      showNotice("error", "Enter a valid stock quantity.");
-      return;
-    }
+    const images = [
+      form.image1.trim(),
+      form.image2.trim(),
+      form.image3.trim(),
+    ].filter(Boolean);
 
     const payload = {
       name: form.name.trim(),
       genericName: form.genericName.trim(),
+      brand: form.brand.trim(),
       company: form.company.trim(),
-      category: form.category,
-      subcategory: form.subcategory,
+      category: form.category.trim(),
+      subcategory: form.subcategory.trim(),
       price,
       mrp,
-      images: form.images.map((image) => image.trim()).filter(Boolean),
+      images,
       composition: form.composition.trim(),
       packSize: form.packSize.trim(),
       stock,
@@ -331,457 +376,890 @@ export default function App() {
       description: form.description.trim(),
     };
 
-    setSaving(true);
-
     try {
+      setSaving(true);
+
       const isEditing = Boolean(editingId);
+
       const response = await fetch(
-        isEditing ? `${API_URL}/${editingId}` : API_URL,
+        isEditing
+          ? `${ADMIN_API_URL}/${editingId}`
+          : ADMIN_API_URL,
         {
           method: isEditing ? "PUT" : "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token.trim()}`,
+          },
           body: JSON.stringify(payload),
         }
       );
 
-      const result = await parseResponse(response);
+      const data = await readResponse(response);
 
-      if (!response.ok || result.success === false) {
-        throw new Error(result.message || `Could not save medicine (${response.status}).`);
-      }
+      setSuccess(
+        data.message ||
+          (isEditing
+            ? "Medicine updated successfully."
+            : "Medicine added successfully.")
+      );
 
-      setModalOpen(false);
-      setForm(EMPTY_FORM);
-      setEditingId(null);
-      showNotice("success", isEditing ? "Medicine updated successfully." : "Medicine added successfully.");
+      resetForm();
       await fetchMedicines();
-    } catch (error) {
-      showNotice(
-        "error",
-        error instanceof Error ? error.message : "Failed to save medicine."
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to save medicine."
       );
     } finally {
       setSaving(false);
     }
   };
 
-  // ----------------------------------------
+  // ========================================
   // DELETE MEDICINE
-  // ----------------------------------------
+  // ========================================
 
-  const handleDelete = async (item: Medicine) => {
-    const id = getId(item);
-
-    if (!id) {
-      showNotice("error", "Medicine ID is missing.");
+  const handleDelete = async (id: string) => {
+    if (!window.confirm("Are you sure you want to delete this medicine?")) {
       return;
     }
 
-    if (!window.confirm(`Delete "${item.name}"? This action cannot be undone.`)) {
+    if (!token.trim()) {
+      setError("Admin JWT token required to delete medicine.");
       return;
     }
 
     try {
-      const response = await fetch(`${API_URL}/${id}`, { method: "DELETE" });
-      const result = await parseResponse(response);
+      setError("");
+      setSuccess("");
 
-      if (!response.ok) {
-        throw new Error(result.message || "Could not delete medicine.");
-      }
+      const response = await fetch(`${ADMIN_API_URL}/${id}`, {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token.trim()}`,
+        },
+      });
 
-      showNotice("success", "Medicine deleted successfully.");
+      const data = await readResponse(response);
+
+      setSuccess(data.message || "Medicine deleted successfully.");
+
       await fetchMedicines();
-    } catch (error) {
-      showNotice(
-        "error",
-        error instanceof Error ? error.message : "Delete failed."
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to delete medicine."
       );
     }
   };
 
-  // ----------------------------------------
-  // MEDICINE TABLE
-  // ----------------------------------------
+  // ========================================
+  // SEARCH AND FILTER
+  // ========================================
 
-  const renderMedicineTable = () => (
-    <div className="table-card">
-      <div className="table-toolbar">
-        <div>
-          <h3>{page === "Inventory" ? "Low Stock Medicines" : "All Medicines"}</h3>
-          <p>{filteredMedicines.length} medicines found</p>
-        </div>
-        <div className="toolbar-actions">
-          <div className="search-box">
-            <Search size={17} />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search medicine..."
-            />
-          </div>
-          <select
-            value={categoryFilter}
-            onChange={(event) => setCategoryFilter(event.target.value)}
-            aria-label="Filter by category"
-          >
-            <option value="All">All Categories</option>
-            {Object.keys(CATEGORY_DATA).map((category) => (
-              <option key={category} value={category}>{category}</option>
-            ))}
-          </select>
-          <button className="icon-button" onClick={() => void fetchMedicines()} title="Refresh">
-            <RefreshCw size={17} />
-          </button>
-        </div>
-      </div>
+  const filteredMedicines = useMemo(() => {
+    return medicines.filter((medicine) => {
+      const searchText = search.toLowerCase();
 
-      {loading ? (
-        <div className="empty-state"><RefreshCw className="spin" size={25} /><p>Loading medicines...</p></div>
-      ) : filteredMedicines.length === 0 ? (
-        <div className="empty-state">
-          <Package size={36} />
-          <h3>No medicines found</h3>
-          <p>Add your first medicine or change the search filter.</p>
-          <button className="primary-button" onClick={openAddModal}>
-            <Plus size={17} /> Add Medicine
-          </button>
-        </div>
-      ) : (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Medicine</th>
-                <th>Category</th>
-                <th>Price / MRP</th>
-                <th>Stock</th>
-                <th>Expiry</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredMedicines.map((item) => {
-                const images = getImages(item);
-                const stock = Number(item.stock || 0);
-                return (
-                  <tr key={getId(item)}>
-                    <td>
-                      <div className="medicine-cell">
-                        {images[0] ? (
-                          <img src={images[0]} alt={item.name} onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }} />
-                        ) : (
-                          <div className="medicine-placeholder"><Pill size={20} /></div>
-                        )}
-                        <div>
-                          <strong>{item.name}</strong>
-                          <small>{item.genericName || item.company || "—"}</small>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <span>{item.category || "—"}</span>
-                      <small className="sub-text">{item.subcategory || ""}</small>
-                    </td>
-                    <td>
-                      <strong>₹{Number(item.price || 0).toFixed(2)}</strong>
-                      <small className="sub-text">MRP ₹{Number(item.mrp || 0).toFixed(2)}</small>
-                    </td>
-                    <td>
-                      <span className={stock <= 10 ? "stock-low" : "stock-good"}>{stock}</span>
-                    </td>
-                    <td>{formatDate(item.expiryDate)}</td>
-                    <td>
-                      <span className={`status-pill ${stock <= 0 ? "status-out" : stock <= 10 ? "status-low" : "status-active"}`}>
-                        {stock <= 0 ? "Out of stock" : stock <= 10 ? "Low stock" : "In stock"}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <button className="edit-button" onClick={() => openEditModal(item)} title="Edit">
-                          <Pencil size={16} />
-                        </button>
-                        <button className="delete-button" onClick={() => void handleDelete(item)} title="Delete">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      const matchesSearch =
+        medicine.name?.toLowerCase().includes(searchText) ||
+        medicine.genericName?.toLowerCase().includes(searchText) ||
+        medicine.company?.toLowerCase().includes(searchText) ||
+        medicine.category?.toLowerCase().includes(searchText);
+
+      const matchesCategory =
+        categoryFilter === "All" ||
+        medicine.category === categoryFilter;
+
+      return matchesSearch && matchesCategory;
+    });
+  }, [medicines, search, categoryFilter]);
+
+  const totalStock = medicines.reduce(
+    (total, medicine) => total + Number(medicine.stock || 0),
+    0
+  );
+
+  const activeMedicines = medicines.filter(
+    (medicine) => medicine.isActive !== false
+  ).length;
+
+  // ========================================
+  // STYLES
+  // ========================================
+
+  const styles: Record<string, React.CSSProperties> = {
+    app: {
+      minHeight: "100vh",
+      display: "flex",
+      background: "#f5f7fb",
+      color: "#263238",
+      fontFamily: "Inter, Arial, sans-serif",
+    },
+    sidebar: {
+      width: sidebarOpen ? 250 : 230,
+      background: "#fff",
+      borderRight: "1px solid #e8edf3",
+      padding: 22,
+      display: "flex",
+      flexDirection: "column",
+      gap: 10,
+      flexShrink: 0,
+    },
+    logo: {
+      display: "flex",
+      alignItems: "center",
+      gap: 10,
+      fontSize: 22,
+      fontWeight: 800,
+      color: "#087f5b",
+      marginBottom: 28,
+    },
+    nav: {
+      display: "flex",
+      alignItems: "center",
+      gap: 12,
+      padding: "12px 14px",
+      borderRadius: 10,
+      color: "#64748b",
+      fontSize: 14,
+      fontWeight: 600,
+    },
+    activeNav: {
+      background: "#e8f7f1",
+      color: "#087f5b",
+    },
+    main: {
+      flex: 1,
+      minWidth: 0,
+      padding: 26,
+    },
+    header: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 14,
+      flexWrap: "wrap",
+      marginBottom: 26,
+    },
+    title: {
+      fontSize: 25,
+      fontWeight: 800,
+      margin: 0,
+    },
+    muted: {
+      color: "#8491a5",
+      fontSize: 13,
+      marginTop: 6,
+    },
+    button: {
+      border: 0,
+      borderRadius: 9,
+      padding: "11px 16px",
+      background: "#087f5b",
+      color: "#fff",
+      fontWeight: 700,
+      cursor: "pointer",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+    },
+    secondaryButton: {
+      border: "1px solid #dce4eb",
+      borderRadius: 9,
+      padding: "10px 14px",
+      background: "#fff",
+      color: "#344054",
+      fontWeight: 600,
+      cursor: "pointer",
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 7,
+    },
+    cards: {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+      gap: 16,
+      marginBottom: 24,
+    },
+    card: {
+      background: "#fff",
+      border: "1px solid #e8edf3",
+      borderRadius: 14,
+      padding: 20,
+    },
+    cardLabel: {
+      color: "#8491a5",
+      fontSize: 13,
+      fontWeight: 600,
+    },
+    cardValue: {
+      fontSize: 27,
+      fontWeight: 800,
+      marginTop: 12,
+    },
+    panel: {
+      background: "#fff",
+      border: "1px solid #e8edf3",
+      borderRadius: 14,
+      padding: 20,
+      marginBottom: 22,
+    },
+    input: {
+      width: "100%",
+      boxSizing: "border-box",
+      border: "1px solid #dce4eb",
+      borderRadius: 8,
+      padding: "11px 12px",
+      fontSize: 14,
+      outline: "none",
+      background: "#fff",
+      color: "#263238",
+    },
+    label: {
+      display: "block",
+      fontSize: 13,
+      fontWeight: 700,
+      marginBottom: 7,
+      color: "#475569",
+    },
+    field: {
+      minWidth: 0,
+      marginBottom: 15,
+    },
+    formGrid: {
+      display: "grid",
+      gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+      gap: 14,
+    },
+    tableWrap: {
+      width: "100%",
+      overflowX: "auto",
+    },
+    table: {
+      width: "100%",
+      borderCollapse: "collapse",
+      minWidth: 760,
+      fontSize: 13,
+    },
+    th: {
+      textAlign: "left",
+      padding: "13px 10px",
+      color: "#8491a5",
+      borderBottom: "1px solid #e8edf3",
+      whiteSpace: "nowrap",
+    },
+    td: {
+      padding: "13px 10px",
+      borderBottom: "1px solid #f0f2f5",
+      verticalAlign: "middle",
+    },
+    alert: {
+      padding: 13,
+      borderRadius: 9,
+      marginBottom: 16,
+      fontSize: 14,
+    },
+  };
+
+  const field = (
+    label: string,
+    name: keyof MedicineForm,
+    type = "text",
+    required = false
+  ) => (
+    <div style={styles.field}>
+      <label style={styles.label}>
+        {label} {required ? "*" : ""}
+      </label>
+      <input
+        style={styles.input}
+        type={type}
+        name={name}
+        value={form[name]}
+        onChange={handleChange}
+        required={required}
+      />
     </div>
   );
 
   // ========================================
-  // MAIN UI
+  // UI
   // ========================================
 
   return (
-    <div className="admin-layout">
-      {sidebarOpen && <button className="sidebar-overlay" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />}
+    <div style={styles.app}>
+      {/* SIDEBAR */}
 
-      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
-        <div className="brand">
-          <div className="brand-icon"><Activity size={24} /></div>
-          <div><strong>Pharmago</strong><small>ADMIN PANEL</small></div>
-          <button className="close-sidebar" onClick={() => setSidebarOpen(false)}><X size={20} /></button>
+      <aside
+        style={{
+          ...styles.sidebar,
+          display: window.innerWidth < 700 && !sidebarOpen ? "none" : "flex",
+        }}
+      >
+        <div style={styles.logo}>
+          <Pill size={27} />
+          PharmaGo
         </div>
 
-        <div className="nav-label">MAIN MENU</div>
-        <nav>
-          {NAV_ITEMS.map(({ name, icon: Icon }) => (
-            <button
-              key={name}
-              className={`nav-item ${page === name ? "nav-active" : ""}`}
-              onClick={() => {
-                setPage(name);
-                setSidebarOpen(false);
-              }}
-            >
-              <Icon size={19} />
-              <span>{name}</span>
-              {page === name && <ChevronRight size={16} />}
-            </button>
-          ))}
-        </nav>
+        <div style={{ ...styles.nav, ...styles.activeNav }}>
+          <LayoutDashboard size={18} />
+          Dashboard
+        </div>
 
-        <div className="sidebar-bottom">
-          <div className="support-card">
-            <div className="support-icon"><Bell size={18} /></div>
-            <strong>Need help?</strong>
-            <p>Manage your pharmacy with ease.</p>
-          </div>
-          <div className="admin-profile">
-            <div className="avatar">P</div>
-            <div><strong>Pharmago Admin</strong><small>Administrator</small></div>
-          </div>
+        <div style={styles.nav}>
+          <Package size={18} />
+          Medicines
+        </div>
+
+        <div style={styles.nav}>
+          <ClipboardList size={18} />
+          Orders
+        </div>
+
+        <div style={styles.nav}>
+          <Users size={18} />
+          Customers
+        </div>
+
+        <div style={styles.nav}>
+          <ChartNoAxesCombined size={18} />
+          Analytics
+        </div>
+
+        <div style={styles.nav}>
+          <Gift size={18} />
+          Offers
+        </div>
+
+        <div style={{ ...styles.nav, marginTop: "auto" }}>
+          <Settings size={18} />
+          Settings
+        </div>
+
+        <div style={styles.nav}>
+          <CircleHelp size={18} />
+          Help
         </div>
       </aside>
 
-      <main className="main-content">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button className="menu-button" onClick={() => setSidebarOpen(true)}><Menu size={22} /></button>
+      {/* MAIN */}
+
+      <main style={styles.main}>
+        <header style={styles.header}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <button
+              style={styles.secondaryButton}
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+            >
+              <Menu size={18} />
+            </button>
+
             <div>
-              <h1>{page}</h1>
-              <p>Welcome back to Pharmago</p>
+              <h1 style={styles.title}>Dashboard</h1>
+              <div style={styles.muted}>
+                Manage your PharmaGo pharmacy
+              </div>
             </div>
           </div>
-          <div className="topbar-right">
-            <span className="connection-dot" />
-            <span className="connection-text">Admin Panel</span>
-            <div className="top-avatar">P</div>
+
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <Bell size={20} color="#64748b" />
+            <div style={{ textAlign: "right" }}>
+              <strong style={{ fontSize: 13 }}>Pharmago Admin</strong>
+              <div style={styles.muted}>Administrator</div>
+            </div>
           </div>
         </header>
 
-        {notice && (
-          <div className={`notice ${notice.type}`}>
-            {notice.type === "success" ? <CheckCircle2 size={19} /> : <AlertCircle size={19} />}
-            <span>{notice.text}</span>
-            <button onClick={() => setNotice(null)}><X size={17} /></button>
+        {/* ALERTS */}
+
+        {error && (
+          <div
+            style={{
+              ...styles.alert,
+              background: "#fff0f0",
+              color: "#c62828",
+            }}
+          >
+            {error}
           </div>
         )}
 
-        <section className="page-content">
-          {page === "Dashboard" && (
-            <>
-              <div className="welcome-row">
-                <div>
-                  <h2>Dashboard Overview</h2>
-                  <p>Here is what's happening in your pharmacy today.</p>
-                </div>
-                <button className="primary-button" onClick={openAddModal}><Plus size={18} /> Add Medicine</button>
-              </div>
+        {success && (
+          <div
+            style={{
+              ...styles.alert,
+              background: "#e9f8ef",
+              color: "#16834a",
+            }}
+          >
+            {success}
+          </div>
+        )}
 
-              <div className="stats-grid">
-                <div className="stat-card">
-                  <div className="stat-icon purple"><Pill size={22} /></div>
-                  <span>Total Medicines</span>
-                  <strong>{medicines.length}</strong>
-                  <small><TrendingUp size={14} /> Medicines in catalogue</small>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-icon blue"><Package size={22} /></div>
-                  <span>Total Stock Units</span>
-                  <strong>{totalStock.toLocaleString("en-IN")}</strong>
-                  <small>Across all medicines</small>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-icon orange"><AlertCircle size={22} /></div>
-                  <span>Low Stock Items</span>
-                  <strong>{lowStock}</strong>
-                  <small>10 units or less</small>
-                </div>
-                <div className="stat-card">
-                  <div className="stat-icon green"><ChartNoAxesCombined size={22} /></div>
-                  <span>Inventory Value</span>
-                  <strong>₹{totalValue.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</strong>
-                  <small>Based on selling price</small>
-                </div>
-              </div>
+        {/* ADMIN TOKEN */}
 
-              <div className="dashboard-section-heading">
-                <div><h2>Recent Medicines</h2><p>Latest medicines in your catalogue</p></div>
-                <button className="text-button" onClick={() => setPage("Medicines")}>View all <ChevronRight size={16} /></button>
-              </div>
-              {renderMedicineTable()}
-            </>
-          )}
-
-          {(page === "Medicines" || page === "Inventory") && (
-            <>
-              <div className="welcome-row">
-                <div>
-                  <h2>{page === "Inventory" ? "Inventory Management" : "Medicine Management"}</h2>
-                  <p>{page === "Inventory" ? "Monitor medicines with low stock." : "Add, update and manage your medicine catalogue."}</p>
-                </div>
-                <button className="primary-button" onClick={openAddModal}><Plus size={18} /> Add Medicine</button>
-              </div>
-              {renderMedicineTable()}
-            </>
-          )}
-
-          {!(["Dashboard", "Medicines", "Inventory"] as PageName[]).includes(page) && (
-            <div className="coming-soon">
-              <div className="coming-icon"><Settings size={32} /></div>
-              <h2>{page} Management</h2>
-              <p>This section is ready for the next development phase.</p>
-              <button className="primary-button" onClick={() => setPage("Dashboard")}>Back to Dashboard</button>
+        <section style={styles.panel}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <strong style={{ display: "flex", gap: 8 }}>
+                <KeyRound size={18} />
+                Admin Authentication
+              </strong>
+              <p style={styles.muted}>
+                Enter the JWT token received after admin login.
+              </p>
             </div>
-          )}
+
+            {token && (
+              <button style={styles.secondaryButton} onClick={removeToken}>
+                <LogOut size={16} />
+                Remove Token
+              </button>
+            )}
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              gap: 10,
+              flexWrap: "wrap",
+              marginTop: 12,
+            }}
+          >
+            <input
+              style={{ ...styles.input, flex: 1, minWidth: 180 }}
+              type="password"
+              placeholder="Paste admin JWT token here"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+            />
+
+            <button style={styles.button} onClick={saveToken}>
+              Save Token
+            </button>
+          </div>
         </section>
-      </main>
 
-      {modalOpen && (
-        <div className="modal-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !saving) setModalOpen(false);
-        }}>
-          <div className="medicine-modal">
-            <div className="modal-header">
-              <div>
-                <h2>{editingId ? "Edit Medicine" : "Add New Medicine"}</h2>
-                <p>Enter medicine details below</p>
-              </div>
-              <button className="modal-close" onClick={() => setModalOpen(false)} disabled={saving}><X size={21} /></button>
+        {/* STAT CARDS */}
+
+        <section style={styles.cards}>
+          <div style={styles.card}>
+            <div style={styles.cardLabel}>Total Medicines</div>
+            <div style={styles.cardValue}>{medicines.length}</div>
+            <Pill color="#087f5b" size={22} />
+          </div>
+
+          <div style={styles.card}>
+            <div style={styles.cardLabel}>Active Medicines</div>
+            <div style={styles.cardValue}>{activeMedicines}</div>
+            <Activity color="#087f5b" size={22} />
+          </div>
+
+          <div style={styles.card}>
+            <div style={styles.cardLabel}>Total Stock</div>
+            <div style={styles.cardValue}>{totalStock}</div>
+            <Box color="#087f5b" size={22} />
+          </div>
+
+          <div style={styles.card}>
+            <div style={styles.cardLabel}>Categories</div>
+            <div style={styles.cardValue}>
+              {new Set(medicines.map((m) => m.category)).size}
+            </div>
+            <Package color="#087f5b" size={22} />
+          </div>
+        </section>
+
+        {/* MEDICINE FORM */}
+
+        {showForm && (
+          <section style={styles.panel}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 20,
+              }}
+            >
+              <h2 style={{ margin: 0, fontSize: 19 }}>
+                {editingId ? "Update Medicine" : "Add New Medicine"}
+              </h2>
+
+              <button
+                style={styles.secondaryButton}
+                onClick={resetForm}
+                type="button"
+              >
+                <X size={17} />
+                Close
+              </button>
             </div>
 
-            <form onSubmit={(event) => void handleSubmit(event)}>
-              <div className="form-section">
-                <h3>Basic Information</h3>
-                <div className="form-grid">
-                  <label className="field full-field">
-                    Medicine Name <b>*</b>
-                    <input required value={form.name} onChange={(e) => updateField("name", e.target.value)} placeholder="e.g. Paracetamol 500mg" />
-                  </label>
-                  <label className="field">
-                    Generic Name
-                    <input value={form.genericName} onChange={(e) => updateField("genericName", e.target.value)} placeholder="Generic name" />
-                  </label>
-                  <label className="field">
-                    Company / Brand
-                    <input value={form.company} onChange={(e) => updateField("company", e.target.value)} placeholder="Company name" />
-                  </label>
-                  <label className="field">
-                    Category <b>*</b>
-                    <select required value={form.category} onChange={(e) => {
-                      setForm((prev) => ({ ...prev, category: e.target.value, subcategory: "" }));
-                    }}>
-                      <option value="">Select category</option>
-                      {Object.keys(CATEGORY_DATA).map((category) => <option key={category}>{category}</option>)}
-                    </select>
-                  </label>
-                  <label className="field">
-                    Subcategory
-                    <select value={form.subcategory} onChange={(e) => updateField("subcategory", e.target.value)} disabled={!form.category}>
-                      <option value="">Select subcategory</option>
-                      {(CATEGORY_DATA[form.category] || []).map((sub) => <option key={sub}>{sub}</option>)}
-                    </select>
-                  </label>
+            <form onSubmit={handleSubmit}>
+              <h3 style={{ fontSize: 14, color: "#087f5b" }}>
+                Basic Information
+              </h3>
+
+              <div style={styles.formGrid}>
+                {field("Medicine Name", "name", "text", true)}
+                {field("Generic Name", "genericName")}
+                {field("Brand", "brand")}
+                {field("Company", "company")}
+
+                <div style={styles.field}>
+                  <label style={styles.label}>Category *</label>
+                  <select
+                    style={styles.input}
+                    name="category"
+                    value={form.category}
+                    onChange={handleChange}
+                    required
+                  >
+                    <option value="">Select Category</option>
+                    {categories.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
+                {field("Subcategory", "subcategory")}
               </div>
 
-              <div className="form-section">
-                <h3>Pricing & Stock</h3>
-                <div className="form-grid">
-                  <label className="field">
-                    Selling Price (₹) <b>*</b>
-                    <input required type="number" min="0" step="0.01" value={form.price} onChange={(e) => updateField("price", e.target.value)} placeholder="0.00" />
-                  </label>
-                  <label className="field">
-                    MRP (₹) <b>*</b>
-                    <input required type="number" min="0" step="0.01" value={form.mrp} onChange={(e) => updateField("mrp", e.target.value)} placeholder="0.00" />
-                  </label>
-                  <label className="field">
-                    Stock Quantity
-                    <input type="number" min="0" value={form.stock} onChange={(e) => updateField("stock", e.target.value)} placeholder="0" />
-                  </label>
-                  <label className="field">
-                    Pack Size
-                    <input value={form.packSize} onChange={(e) => updateField("packSize", e.target.value)} placeholder="e.g. 10 Tablets" />
-                  </label>
-                  <label className="field">
-                    Batch Number
-                    <input value={form.batchNumber} onChange={(e) => updateField("batchNumber", e.target.value)} placeholder="Batch number" />
-                  </label>
-                  <label className="field">
-                    Expiry Date
-                    <input type="date" value={form.expiryDate} onChange={(e) => updateField("expiryDate", e.target.value)} />
-                  </label>
-                </div>
+              <h3 style={{ fontSize: 14, color: "#087f5b" }}>
+                Price and Stock
+              </h3>
+
+              <div style={styles.formGrid}>
+                {field("Selling Price (₹)", "price", "number", true)}
+                {field("MRP (₹)", "mrp", "number", true)}
+                {field("Stock Quantity", "stock", "number")}
+                {field("Pack Size", "packSize")}
+                {field("Batch Number", "batchNumber")}
+                {field("Expiry Date", "expiryDate", "date")}
               </div>
 
-              <div className="form-section">
-                <h3><ImageIcon size={17} /> Medicine Images</h3>
-                <p className="section-hint">Paste publicly accessible image URLs. You can add up to 3 images.</p>
-                {form.images.map((image, index) => (
-                  <label className="field image-field" key={index}>
-                    Image URL {index + 1}
-                    <input type="url" value={image} onChange={(e) => updateImage(index, e.target.value)} placeholder="https://example.com/medicine-image.jpg" />
-                    {image && <img className="image-preview" src={image} alt={`Medicine preview ${index + 1}`} onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                    }} />}
-                  </label>
-                ))}
+              <h3 style={{ fontSize: 14, color: "#087f5b" }}>
+                Medicine Images
+              </h3>
+
+              <div style={styles.formGrid}>
+                {field("Image URL 1", "image1", "url")}
+                {field("Image URL 2", "image2", "url")}
+                {field("Image URL 3", "image3", "url")}
               </div>
 
-              <div className="form-section">
-                <h3>Additional Details</h3>
-                <div className="form-grid">
-                  <label className="field full-field">
-                    Composition
-                    <input value={form.composition} onChange={(e) => updateField("composition", e.target.value)} placeholder="Medicine composition" />
-                  </label>
-                  <label className="field full-field">
-                    Dosage
-                    <textarea value={form.dosage} onChange={(e) => updateField("dosage", e.target.value)} placeholder="Dosage instructions" rows={2} />
-                  </label>
-                  <label className="field full-field">
-                    Precautions
-                    <textarea value={form.precautions} onChange={(e) => updateField("precautions", e.target.value)} placeholder="Safety precautions" rows={2} />
-                  </label>
-                  <label className="field full-field">
-                    Description
-                    <textarea value={form.description} onChange={(e) => updateField("description", e.target.value)} placeholder="Medicine description" rows={3} />
-                  </label>
-                </div>
+              <h3 style={{ fontSize: 14, color: "#087f5b" }}>
+                Additional Details
+              </h3>
+
+              <div style={styles.formGrid}>
+                {field("Composition", "composition")}
+                {field("Dosage", "dosage")}
               </div>
 
-              <div className="modal-footer">
-                <button type="button" className="secondary-button" onClick={() => setModalOpen(false)} disabled={saving}>Cancel</button>
-                <button type="submit" className="primary-button" disabled={saving}>
-                  {saving ? <><RefreshCw className="spin" size={17} /> Saving...</> : <><Plus size={17} /> {editingId ? "Update Medicine" : "Save Medicine"}</>}
+              <div style={styles.field}>
+                <label style={styles.label}>Precautions</label>
+                <textarea
+                  style={{ ...styles.input, minHeight: 75 }}
+                  name="precautions"
+                  value={form.precautions}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <div style={styles.field}>
+                <label style={styles.label}>Description</label>
+                <textarea
+                  style={{ ...styles.input, minHeight: 90 }}
+                  name="description"
+                  value={form.description}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  flexWrap: "wrap",
+                  marginTop: 15,
+                }}
+              >
+                <button
+                  type="submit"
+                  style={styles.button}
+                  disabled={saving}
+                >
+                  <Save size={17} />
+                  {saving
+                    ? "Saving..."
+                    : editingId
+                    ? "Update Medicine"
+                    : "Save Medicine"}
+                </button>
+
+                <button
+                  type="button"
+                  style={styles.secondaryButton}
+                  onClick={resetForm}
+                >
+                  Cancel
                 </button>
               </div>
             </form>
+          </section>
+        )}
+
+        {/* MEDICINE LIST */}
+
+        <section style={styles.panel}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 12,
+              marginBottom: 20,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 19 }}>
+                Medicine Inventory
+              </h2>
+              <p style={styles.muted}>
+                View and manage all medicines
+              </p>
+            </div>
+
+            <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
+              <button
+                style={styles.secondaryButton}
+                onClick={fetchMedicines}
+                disabled={loading}
+              >
+                <RefreshCw size={16} />
+                Refresh
+              </button>
+
+              <button style={styles.button} onClick={openAddForm}>
+                <Plus size={17} />
+                Add Medicine
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+
+          {/* SEARCH */}
+
+          <div
+            style={{
+              display: "flex",
+              gap: 10,
+              flexWrap: "wrap",
+              marginBottom: 18,
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 190, position: "relative" }}>
+              <Search
+                size={17}
+                style={{
+                  position: "absolute",
+                  left: 12,
+                  top: 12,
+                  color: "#8491a5",
+                }}
+              />
+
+              <input
+                style={{ ...styles.input, paddingLeft: 38 }}
+                placeholder="Search medicine, company..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+
+            <select
+              style={{ ...styles.input, width: "auto", minWidth: 170 }}
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            >
+              <option value="All">All Categories</option>
+              {categories.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* TABLE */}
+
+          {loading ? (
+            <div style={{ padding: 35, textAlign: "center" }}>
+              Loading medicines...
+            </div>
+          ) : filteredMedicines.length === 0 ? (
+            <div style={{ padding: 35, textAlign: "center" }}>
+              <ImageIcon
+                size={35}
+                color="#a0aab8"
+                style={{ marginBottom: 10 }}
+              />
+              <div style={{ fontWeight: 700 }}>
+                No medicines found
+              </div>
+              <p style={styles.muted}>
+                Add a medicine or change your search.
+              </p>
+            </div>
+          ) : (
+            <div style={styles.tableWrap}>
+              <table style={styles.table}>
+                <thead>
+                  <tr>
+                    <th style={styles.th}>Medicine</th>
+                    <th style={styles.th}>Company</th>
+                    <th style={styles.th}>Category</th>
+                    <th style={styles.th}>Price</th>
+                    <th style={styles.th}>MRP</th>
+                    <th style={styles.th}>Stock</th>
+                    <th style={styles.th}>Actions</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredMedicines.map((medicine) => (
+                    <tr key={medicine._id}>
+                      <td style={styles.td}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 10,
+                          }}
+                        >
+                          {medicine.images?.[0] ? (
+                            <img
+                              src={medicine.images[0]}
+                              alt={medicine.name}
+                              style={{
+                                width: 43,
+                                height: 43,
+                                objectFit: "cover",
+                                borderRadius: 8,
+                                border: "1px solid #eee",
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: 43,
+                                height: 43,
+                                background: "#e8f7f1",
+                                color: "#087f5b",
+                                borderRadius: 8,
+                                display: "grid",
+                                placeItems: "center",
+                              }}
+                            >
+                              <Pill size={21} />
+                            </div>
+                          )}
+
+                          <div>
+                            <strong>{medicine.name}</strong>
+                            <div style={styles.muted}>
+                              {medicine.genericName || ""}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td style={styles.td}>
+                        {medicine.company || medicine.brand || "-"}
+                      </td>
+
+                      <td style={styles.td}>{medicine.category}</td>
+
+                      <td style={styles.td}>
+                        ₹{medicine.price}
+                      </td>
+
+                      <td style={styles.td}>
+                        ₹{medicine.mrp}
+                      </td>
+
+                      <td style={styles.td}>
+                        {medicine.stock ?? 0}
+                      </td>
+
+                      <td style={styles.td}>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button
+                            title="Edit"
+                            style={{
+                              ...styles.secondaryButton,
+                              padding: 8,
+                              color: "#087f5b",
+                            }}
+                            onClick={() => handleEdit(medicine)}
+                          >
+                            <Pencil size={16} />
+                          </button>
+
+                          <button
+                            title="Delete"
+                            style={{
+                              ...styles.secondaryButton,
+                              padding: 8,
+                              color: "#dc3545",
+                            }}
+                            onClick={() => handleDelete(medicine._id)}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div style={{ ...styles.muted, marginTop: 15 }}>
+            Showing {filteredMedicines.length} of {medicines.length} medicines
+          </div>
+        </section>
+
+        <footer
+          style={{
+            textAlign: "center",
+            color: "#9aa5b5",
+            fontSize: 12,
+            padding: 15,
+          }}
+        >
+          © {new Date().getFullYear()} PharmaGo Admin Panel
+        </footer>
+      </main>
     </div>
   );
 }
