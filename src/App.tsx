@@ -25,8 +25,8 @@ import {
   AlertCircle,
   CheckCircle2,
   TrendingUp,
-  KeyRound,
-} from "lucide-react";
+}
+  
 
 // ==========================================
 // CONFIGURATION
